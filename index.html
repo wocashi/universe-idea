@@ -242,8 +242,10 @@ function updateLines() {
 // ═══════════════════════════════════════════
 //  CAMERA ORBIT STATE
 // ═══════════════════════════════════════════
-let orbitTheta = 0;       // horizontal angle (radians)
-let orbitPhi   = Math.PI/2; // vertical angle
+let orbitTheta = 0;       // smoothed horizontal angle (radians)
+let orbitPhi   = Math.PI/2; // smoothed vertical angle
+let orbitThetaTarget = 0; // updated directly by input, eased into orbitTheta
+let orbitPhiTarget   = Math.PI/2;
 const orbitR   = 130;
 let autoRotate = false;
 
@@ -286,9 +288,8 @@ window.addEventListener('mousemove', e => {
   if (Math.abs(dx) > 2 || Math.abs(dy) > 2) pointerMoved = true;
 
   // Rotate: horizontal → theta, vertical → phi
-  orbitTheta -= dx * 0.007;
-  orbitPhi   += dy * 0.007;
-  applyCameraOrbit();
+  orbitThetaTarget -= dx * 0.007;
+  orbitPhiTarget   += dy * 0.007;
 
   lastX = e.clientX;
   lastY = e.clientY;
@@ -319,9 +320,8 @@ cv.addEventListener('touchmove', e => {
   if (e.touches.length === 1) {
     const dx = e.touches[0].clientX - lastX;
     const dy = e.touches[0].clientY - lastY;
-    orbitTheta -= dx * 0.007;
-    orbitPhi   += dy * 0.007;
-    applyCameraOrbit();
+    orbitThetaTarget -= dx * 0.007;
+    orbitPhiTarget   += dy * 0.007;
     lastX = e.touches[0].clientX;
     lastY = e.touches[0].clientY;
   }
@@ -423,12 +423,21 @@ resizeHC();
 let attractPt    = null, attracting = false;
 
 // Palm rotation state
-let palmRotating = false;
-let lastPalmX    = null, lastPalmY = null;
+let palmRotating  = false;
+let lastPalmY     = null;
+let lastPalmAngle = null;
 
 // ── Gesture helpers ────────────────────────────────────────
 // 指が「立っている」= 指先がPIPより上（y小さい）
 function fingerUp(tip, pip) { return tip.y < pip.y - 0.02; }
+
+// 角度差を -π〜π に正規化（手首をひねった時に逆方向へ戻らないようにする）
+function angleDiff(a, b) {
+  let d = a - b;
+  while (d >  Math.PI) d -= Math.PI*2;
+  while (d < -Math.PI) d += Math.PI*2;
+  return d;
+}
 
 // 手のひら開き判定: 人差し〜小指が全部立っている
 function isPalmOpen(lm) {
@@ -443,7 +452,7 @@ function onResults(results) {
   hctx.clearRect(0,0,hCanvas.width,hCanvas.height);
   if (!results.multiHandLandmarks?.length) {
     attracting=false; palmRotating=false;
-    lastPalmX=null; lastPalmY=null;
+    lastPalmAngle=null; lastPalmY=null;
     statusEl.textContent='✋ 手をカメラに向けてください'; return;
   }
   const lm    = results.multiHandLandmarks[0];
@@ -454,30 +463,31 @@ function onResults(results) {
   const middle = lm[12];
 
   // 手のひらの中心（手首lm[0]と中指付け根lm[9]の中間）
-  const palmX = (lm[0].x + lm[9].x) / 2;
   const palmY = (lm[0].y + lm[9].y) / 2;
+  // 手のひらの向き（手首→中指付け根のベクトル角度）。手首をひねると
+  // この角度が連続的に変化するので、位置トラッキングのように戻らない。
+  const palmAngle = Math.atan2(lm[9].y - lm[0].y, lm[9].x - lm[0].x);
 
   // ── 優先順位: 手のひら回転 > 人差し指引き寄せ ──
 
   if (isPalmOpen(lm)) {
-    // ── 手のひら開き = 3D回転 ─────────────────
+    // ── 手のひら開き = 3D回転（ひねり=横回転、上下移動=縦回転） ──
     attracting = false; attractPt = null;
 
-    if (lastPalmX !== null) {
-      const dx = -(palmX - lastPalmX); // ミラー反転補正
-      const dy =  (palmY - lastPalmY);
-      orbitTheta -= dx * 4.0;
-      orbitPhi   += dy * 3.0;
-      applyCameraOrbit();
+    if (lastPalmAngle !== null) {
+      const dAngle = angleDiff(palmAngle, lastPalmAngle);
+      const dy     = palmY - lastPalmY;
+      orbitThetaTarget -= dAngle * 2.2;
+      orbitPhiTarget   += dy * 3.0;
     }
-    lastPalmX = palmX;
+    lastPalmAngle = palmAngle;
     lastPalmY = palmY;
     palmRotating = true;
     statusEl.textContent = '🖐 回転中';
 
   } else {
     palmRotating = false;
-    lastPalmX = null; lastPalmY = null;
+    lastPalmAngle = null; lastPalmY = null;
 
     // ── 人差し指だけ = 引き寄せ ─────────────────
     const indexUp  = index.y  < lm[6].y;
@@ -544,7 +554,13 @@ function animate() {
   requestAnimationFrame(animate);
   frame++;
 
-  if (autoRotate) { orbitTheta += 0.004; }
+  if (autoRotate) { orbitThetaTarget += 0.004; }
+
+  // Ease the visible camera angle toward the input target for smooth motion
+  orbitPhiTarget = Math.max(0.15, Math.min(Math.PI - 0.15, orbitPhiTarget));
+  orbitTheta += angleDiff(orbitThetaTarget, orbitTheta) * 0.15;
+  orbitPhi   += (orbitPhiTarget - orbitPhi) * 0.15;
+  applyCameraOrbit();
 
   for (const s of stars) s.update(attractPt, attracting);
 
