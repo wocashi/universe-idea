@@ -25,12 +25,6 @@ body { background:#000; overflow:hidden; width:100vw; height:100vh; font-family:
   color:rgba(100,170,255,0.85); letter-spacing:.07em; z-index:30;
   backdrop-filter:blur(8px); white-space:nowrap;
 }
-#zoomLabel {
-  position:fixed; top:52px; left:50%; transform:translateX(-50%);
-  font-size:12px; color:rgba(60,210,255,0.75); pointer-events:none;
-  z-index:30; opacity:0; transition:opacity .5s;
-  background:rgba(0,0,0,0.4); padding:2px 14px; border-radius:99px;
-}
 
 #card {
   position:fixed; background:rgba(2,6,22,0.94);
@@ -76,12 +70,6 @@ body { background:#000; overflow:hidden; width:100vw; height:100vh; font-family:
   backdrop-filter:blur(8px); white-space:nowrap;
 }
 
-#pinchViz {
-  position:fixed; pointer-events:none; z-index:25;
-  border-radius:50%; border:2px dashed rgba(0,180,255,0.6);
-  display:none; transform:translate(-50%,-50%);
-}
-
 /* Gesture guide */
 #guide {
   position:fixed; bottom:70px; left:50%; transform:translateX(-50%);
@@ -99,9 +87,7 @@ body { background:#000; overflow:hidden; width:100vw; height:100vh; font-family:
   <canvas id="handCanvas"></canvas>
 </div>
 
-<div id="pinchViz"></div>
 <div id="status">📷 カメラを起動中…</div>
-<div id="zoomLabel">× 1.00</div>
 
 <div id="card">
   <span class="cls" id="cardClose">×</span>
@@ -120,7 +106,7 @@ body { background:#000; overflow:hidden; width:100vw; height:100vh; font-family:
   <button class="ctrl" id="autoRotBtn">🔄 自動回転</button>
 </div>
 
-<div id="guide">ドラッグ: 回転 ／ スクロール: ズーム ／ 星をクリック: アイデア表示</div>
+<div id="guide">ドラッグ: 球体を回す ／ 星をクリック: アイデア表示</div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
@@ -258,8 +244,7 @@ function updateLines() {
 // ═══════════════════════════════════════════
 let orbitTheta = 0;       // horizontal angle (radians)
 let orbitPhi   = Math.PI/2; // vertical angle
-let orbitR     = 130;
-let targetR    = 130;
+const orbitR   = 130;
 let autoRotate = false;
 
 function applyCameraOrbit() {
@@ -316,16 +301,7 @@ window.addEventListener('mouseup', e => {
   pointerDown = false;
 });
 
-// ── Scroll zoom ─────────────────────────────
-cv.addEventListener('wheel', e => {
-  e.preventDefault();
-  targetR = Math.min(300, Math.max(30, targetR + e.deltaY * 0.3));
-  showZoom();
-}, { passive: false });
-
 // ── Touch ────────────────────────────────────
-let touch1 = null, touch2 = null;
-let pinchR0 = 130, pinchD0 = 0;
 let touchMoved = false;
 
 cv.addEventListener('touchstart', e => {
@@ -334,20 +310,13 @@ cv.addEventListener('touchstart', e => {
   if (e.touches.length === 1) {
     lastX = e.touches[0].clientX;
     lastY = e.touches[0].clientY;
-    touch1 = { x: lastX, y: lastY };
-    touch2 = null;
-  } else if (e.touches.length === 2) {
-    touch1 = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-    touch2 = { x: e.touches[1].clientX, y: e.touches[1].clientY };
-    pinchD0 = Math.hypot(touch1.x-touch2.x, touch1.y-touch2.y);
-    pinchR0 = targetR;
   }
 }, { passive: false });
 
 cv.addEventListener('touchmove', e => {
   e.preventDefault();
   touchMoved = true;
-  if (e.touches.length === 1 && touch2 === null) {
+  if (e.touches.length === 1) {
     const dx = e.touches[0].clientX - lastX;
     const dy = e.touches[0].clientY - lastY;
     orbitTheta -= dx * 0.007;
@@ -355,14 +324,6 @@ cv.addEventListener('touchmove', e => {
     applyCameraOrbit();
     lastX = e.touches[0].clientX;
     lastY = e.touches[0].clientY;
-  } else if (e.touches.length === 2) {
-    const d = Math.hypot(
-      e.touches[0].clientX - e.touches[1].clientX,
-      e.touches[0].clientY - e.touches[1].clientY
-    );
-    // ピンチアウト（d増加）→ ズームイン（R減少）
-    targetR = Math.min(300, Math.max(30, pinchR0 * (pinchD0 / d)));
-    showZoom();
   }
 }, { passive: false });
 
@@ -371,8 +332,6 @@ cv.addEventListener('touchend', e => {
   if (!touchMoved && e.changedTouches.length === 1) {
     handleTap(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
   }
-  if (e.touches.length < 2) touch2 = null;
-  if (e.touches.length === 0) touch1 = null;
 }, { passive: false });
 
 // ═══════════════════════════════════════════
@@ -451,30 +410,16 @@ document.getElementById('addBtn').addEventListener('click', addIdea);
 document.getElementById('addInput').addEventListener('keydown', e => { if(e.key==='Enter') addIdea(); });
 
 // ═══════════════════════════════════════════
-//  ZOOM LABEL
-// ═══════════════════════════════════════════
-const zoomLbl = document.getElementById('zoomLabel');
-let zt = null;
-function showZoom() {
-  zoomLbl.textContent = `× ${(130/targetR).toFixed(2)}`;
-  zoomLbl.style.opacity = '1';
-  clearTimeout(zt);
-  zt = setTimeout(() => zoomLbl.style.opacity='0', 1500);
-}
-
-// ═══════════════════════════════════════════
 //  MEDIAPIPE HANDS
 // ═══════════════════════════════════════════
 const video    = document.getElementById('camVideo');
 const hCanvas  = document.getElementById('handCanvas');
 const hctx     = hCanvas.getContext('2d');
 const statusEl = document.getElementById('status');
-const pinchViz = document.getElementById('pinchViz');
 
 function resizeHC() { hCanvas.width=hCanvas.offsetWidth; hCanvas.height=hCanvas.offsetHeight; }
 resizeHC();
 
-let handPinchD0  = null, handR0 = 130;
 let attractPt    = null, attracting = false;
 
 // Palm rotation state
@@ -497,16 +442,14 @@ function isPalmOpen(lm) {
 function onResults(results) {
   hctx.clearRect(0,0,hCanvas.width,hCanvas.height);
   if (!results.multiHandLandmarks?.length) {
-    handPinchD0=null; attracting=false; palmRotating=false;
+    attracting=false; palmRotating=false;
     lastPalmX=null; lastPalmY=null;
-    pinchViz.style.display='none';
     statusEl.textContent='✋ 手をカメラに向けてください'; return;
   }
   const lm    = results.multiHandLandmarks[0];
   drawConnectors(hctx,lm,HAND_CONNECTIONS,{color:'rgba(0,150,255,.4)',lineWidth:1});
   drawLandmarks(hctx,lm,{color:'rgba(0,210,255,.8)',lineWidth:1,radius:2});
 
-  const thumb  = lm[4];
   const index  = lm[8];
   const middle = lm[12];
 
@@ -514,75 +457,41 @@ function onResults(results) {
   const palmX = (lm[0].x + lm[9].x) / 2;
   const palmY = (lm[0].y + lm[9].y) / 2;
 
-  // Pinch distance in normalized coords (0〜1)
-  const pd = Math.hypot(thumb.x-index.x, thumb.y-index.y);
+  // ── 優先順位: 手のひら回転 > 人差し指引き寄せ ──
 
-  // Pinch center → screen
-  const pcx = (1-(thumb.x+index.x)/2) * window.innerWidth;
-  const pcy = ((thumb.y+index.y)/2)   * window.innerHeight;
+  if (isPalmOpen(lm)) {
+    // ── 手のひら開き = 3D回転 ─────────────────
+    attracting = false; attractPt = null;
 
-  const PINCH_THRESHOLD = 0.16;
-
-  // ── 優先順位: ピンチ > 手のひら回転 > 人差し指引き寄せ ──
-
-  if (pd < PINCH_THRESHOLD) {
-    // ── ピンチ = カメラズーム ──────────────────
-    attracting   = false;
-    palmRotating = false;
-    lastPalmX    = null; lastPalmY = null;
-    const sz = Math.max(22, pd * window.innerWidth * 2);
-    pinchViz.style.display='block';
-    pinchViz.style.left=pcx+'px'; pinchViz.style.top=pcy+'px';
-    pinchViz.style.width=sz+'px'; pinchViz.style.height=sz+'px';
-
-    if (handPinchD0 === null) {
-      handPinchD0 = pd;
-      handR0 = targetR;
-    } else {
-      // 開く→ズームイン(R小)、閉じる→ズームアウト(R大)
-      const ratio = handPinchD0 / pd; // 開くと pd増加→ratio減少→targetR減少
-      targetR = Math.min(300, Math.max(30, handR0 * ratio));
-      showZoom();
-      statusEl.textContent = `🤏 ズーム × ${(130/targetR).toFixed(2)}`;
+    if (lastPalmX !== null) {
+      const dx = -(palmX - lastPalmX); // ミラー反転補正
+      const dy =  (palmY - lastPalmY);
+      orbitTheta -= dx * 4.0;
+      orbitPhi   += dy * 3.0;
+      applyCameraOrbit();
     }
+    lastPalmX = palmX;
+    lastPalmY = palmY;
+    palmRotating = true;
+    statusEl.textContent = '🖐 回転中';
+
   } else {
-    handPinchD0 = null;
-    pinchViz.style.display='none';
+    palmRotating = false;
+    lastPalmX = null; lastPalmY = null;
 
-    if (isPalmOpen(lm)) {
-      // ── 手のひら開き = 3D回転 ─────────────────
-      attracting = false; attractPt = null;
+    // ── 人差し指だけ = 引き寄せ ─────────────────
+    const indexUp  = index.y  < lm[6].y;
+    const middleUp = middle.y < lm[10].y;
 
-      if (lastPalmX !== null) {
-        const dx = -(palmX - lastPalmX); // ミラー反転補正
-        const dy =  (palmY - lastPalmY);
-        orbitTheta -= dx * 4.0;
-        orbitPhi   += dy * 3.0;
-        applyCameraOrbit();
-      }
-      lastPalmX = palmX;
-      lastPalmY = palmY;
-      palmRotating = true;
-      statusEl.textContent = '🖐 回転中';
-
+    if (indexUp && !middleUp) {
+      attracting = true;
+      const ndc = new THREE.Vector2((1-index.x)*2-1, -index.y*2+1);
+      raycaster.setFromCamera(ndc, camera);
+      attractPt = camera.position.clone().add(raycaster.ray.direction.clone().multiplyScalar(80));
+      statusEl.textContent = '👆 引き寄せ中';
     } else {
-      palmRotating = false;
-      lastPalmX = null; lastPalmY = null;
-
-      // ── 人差し指だけ = 引き寄せ ─────────────────
-      const indexUp  = index.y  < lm[6].y;
-      const middleUp = middle.y < lm[10].y;
-
-      if (indexUp && !middleUp) {
-        attracting = true;
-        const ndc = new THREE.Vector2((1-index.x)*2-1, -index.y*2+1);
-        raycaster.setFromCamera(ndc, camera);
-        attractPt = camera.position.clone().add(raycaster.ray.direction.clone().multiplyScalar(80));
-        statusEl.textContent = '👆 引き寄せ中';
-      } else {
-        attracting = false; attractPt = null;
-        statusEl.textContent = '✋ 手を検出中';
-      }
+      attracting = false; attractPt = null;
+      statusEl.textContent = '✋ 手を検出中';
     }
   }
 }
@@ -604,7 +513,7 @@ async function startCamera() {
       statusEl.textContent = '✋ 手をカメラに向けてください';
     };
   } catch(e) {
-    statusEl.textContent = '🖱 ドラッグ: 回転 ／ スクロール: ズーム';
+    statusEl.textContent = '🖱 ドラッグ: 球体を回す';
     document.getElementById('camWrap').style.display='none';
     document.getElementById('camBtn').style.display='none';
   }
@@ -616,7 +525,7 @@ document.getElementById('camBtn').addEventListener('click', () => {
   camOn = !camOn;
   document.getElementById('camWrap').style.display = camOn ? 'block' : 'none';
   document.getElementById('camBtn').textContent = camOn ? '📷 カメラOFF' : '📷 カメラON';
-  if (!camOn) { statusEl.textContent='🖱 ドラッグ: 回転 ／ スクロール: ズーム'; pinchViz.style.display='none'; }
+  if (!camOn) { statusEl.textContent='🖱 ドラッグ: 球体を回す'; }
 });
 
 document.getElementById('autoRotBtn').addEventListener('click', () => {
@@ -634,10 +543,6 @@ let frame = 0;
 function animate() {
   requestAnimationFrame(animate);
   frame++;
-
-  // Smooth zoom
-  orbitR += (targetR - orbitR) * 0.1;
-  applyCameraOrbit();
 
   if (autoRotate) { orbitTheta += 0.004; }
 
