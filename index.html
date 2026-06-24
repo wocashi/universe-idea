@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Universe Ideas 3D</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:#000; overflow:hidden; width:100vw; height:100vh; font-family:system-ui,sans-serif; }
+#c { display:block; width:100vw; height:100vh; cursor:grab; }
+#c:active { cursor:grabbing; }
+
+#camWrap {
+  position:fixed; bottom:20px; right:20px;
+  width:150px; height:112px; border-radius:12px; overflow:hidden;
+  border:1px solid rgba(80,160,255,0.3); z-index:30; background:#000;
+}
+#camVideo { width:100%; height:100%; object-fit:cover; transform:scaleX(-1); display:block; }
+#handCanvas { position:absolute; inset:0; width:100%; height:100%; transform:scaleX(-1); }
+
+#status {
+  position:fixed; top:16px; left:50%; transform:translateX(-50%);
+  background:rgba(2,6,20,0.85); border:1px solid rgba(60,130,255,0.2);
+  border-radius:99px; padding:5px 18px; font-size:11px;
+  color:rgba(100,170,255,0.85); letter-spacing:.07em; z-index:30;
+  backdrop-filter:blur(8px); white-space:nowrap;
+}
+#zoomLabel {
+  position:fixed; top:52px; left:50%; transform:translateX(-50%);
+  font-size:12px; color:rgba(60,210,255,0.75); pointer-events:none;
+  z-index:30; opacity:0; transition:opacity .5s;
+  background:rgba(0,0,0,0.4); padding:2px 14px; border-radius:99px;
+}
+
+#card {
+  position:fixed; background:rgba(2,6,22,0.94);
+  border:1px solid rgba(70,150,255,0.35); border-radius:16px;
+  padding:16px 18px; max-width:250px; min-width:170px;
+  backdrop-filter:blur(18px); display:none; z-index:40;
+  box-shadow:0 0 40px rgba(40,120,255,0.15);
+}
+#card h3 { font-size:13px; font-weight:700; color:rgba(140,205,255,1); margin-bottom:5px; }
+#card p  { font-size:11px; color:rgba(170,205,255,0.72); line-height:1.65; }
+#card .tag {
+  display:inline-block; margin-top:9px; font-size:9px;
+  padding:2px 8px; border-radius:99px;
+  border:1px solid rgba(70,150,255,0.35); color:rgba(90,170,255,0.75);
+}
+#card .cls { position:absolute; top:9px; right:11px; font-size:15px; color:rgba(90,150,255,0.45); cursor:pointer; }
+
+#addPanel {
+  position:fixed; bottom:20px; left:50%; transform:translateX(-50%);
+  display:flex; gap:8px; align-items:center; z-index:30;
+}
+#addInput {
+  background:rgba(2,6,20,0.85); border:1px solid rgba(70,150,255,0.3);
+  border-radius:99px; color:rgba(190,225,255,0.9);
+  font-size:12px; padding:8px 16px; width:190px; outline:none;
+  backdrop-filter:blur(10px);
+}
+#addInput::placeholder { color:rgba(80,130,180,0.45); }
+#addBtn {
+  background:rgba(30,90,190,0.28); border:1px solid rgba(70,150,255,0.35);
+  border-radius:99px; color:rgba(140,205,255,0.9);
+  font-size:12px; padding:8px 13px; cursor:pointer;
+}
+
+#controls {
+  position:fixed; top:16px; right:16px;
+  display:flex; flex-direction:column; gap:6px; z-index:30;
+}
+.ctrl {
+  background:rgba(2,6,20,0.78); border:1px solid rgba(60,130,255,0.2);
+  border-radius:99px; color:rgba(100,170,255,0.75);
+  font-size:11px; padding:5px 13px; cursor:pointer;
+  backdrop-filter:blur(8px); white-space:nowrap;
+}
+
+#pinchViz {
+  position:fixed; pointer-events:none; z-index:25;
+  border-radius:50%; border:2px dashed rgba(0,180,255,0.6);
+  display:none; transform:translate(-50%,-50%);
+}
+
+/* Gesture guide */
+#guide {
+  position:fixed; bottom:70px; left:50%; transform:translateX(-50%);
+  font-size:10px; color:rgba(80,140,200,0.4); letter-spacing:.08em;
+  pointer-events:none; z-index:20; white-space:nowrap;
+  transition:opacity 1s;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="camWrap">
+  <video id="camVideo" autoplay playsinline muted></video>
+  <canvas id="handCanvas"></canvas>
+</div>
+
+<div id="pinchViz"></div>
+<div id="status">📷 カメラを起動中…</div>
+<div id="zoomLabel">× 1.00</div>
+
+<div id="card">
+  <span class="cls" id="cardClose">×</span>
+  <h3 id="cardTitle"></h3>
+  <p id="cardBody"></p>
+  <span class="tag" id="cardTag"></span>
+</div>
+
+<div id="addPanel">
+  <input id="addInput" type="text" placeholder="アイデアを追加…" maxlength="40">
+  <button id="addBtn">✦ 追加</button>
+</div>
+
+<div id="controls">
+  <button class="ctrl" id="camBtn">📷 カメラOFF</button>
+  <button class="ctrl" id="autoRotBtn">🔄 自動回転</button>
+</div>
+
+<div id="guide">ドラッグ: 回転 ／ スクロール: ズーム ／ 星をクリック: アイデア表示</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+<script>
+// ═══════════════════════════════════════════
+//  SCENE
+// ═══════════════════════════════════════════
+const renderer = new THREE.WebGLRenderer({ canvas:document.getElementById('c'), antialias:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setClearColor(0x000008, 1);
+
+const scene  = new THREE.Scene();
+scene.fog    = new THREE.FogExp2(0x000008, 0.0035);
+
+const camera = new THREE.PerspectiveCamera(55, window.innerWidth/window.innerHeight, 0.1, 2000);
+camera.position.set(0, 0, 130);
+camera.lookAt(0,0,0);
+
+// ── Background stars ─────────────────────
+const bgStarGeo = new THREE.BufferGeometry();
+const bgPos = [];
+for(let i=0;i<1500;i++){
+  const r=200+Math.random()*400;
+  const t=Math.random()*Math.PI*2, p=Math.acos(2*Math.random()-1);
+  bgPos.push(r*Math.sin(p)*Math.cos(t), r*Math.sin(p)*Math.sin(t), r*Math.cos(p));
+}
+bgStarGeo.setAttribute('position', new THREE.Float32BufferAttribute(bgPos,3));
+const bgStarMat = new THREE.PointsMaterial({ color:0xaaccff, size:0.5, transparent:true, opacity:0.6 });
+scene.add(new THREE.Points(bgStarGeo, bgStarMat));
+
+// ═══════════════════════════════════════════
+//  IDEAS
+// ═══════════════════════════════════════════
+const IDEAS = [
+  { title:'宇宙資源採掘',   body:'小惑星から希少金属を採掘。ispaceモデルで事業化。',       tag:'起業',     hex:0x00b4ff },
+  { title:'AIスタディ眼鏡', body:'XREALグラスで宅建テキストを常時表示。移動中も学習。',    tag:'プロダクト',hex:0x50ffc8 },
+  { title:'PKM×材料工学',   body:'ObsidianにFe-C相図・ホール-ペッチ式をまとめKG構築。', tag:'学習',     hex:0xa064ff },
+  { title:'部活リーダー',   body:'Notionで部内対立を解決。副主将として20名をまとめる。',   tag:'組織',     hex:0xffa03c },
+  { title:'IdeaMap宇宙UI',  body:'星＝アイデアノード。ピンチでズーム、引力でクラスタ。',  tag:'開発',     hex:0x00dc96 },
+  { title:'大喜利×就活ES',  body:'大喜利発想力でエントリーシートを差別化する。',           tag:'就活',     hex:0xff50a0 },
+  { title:'UTS留学',        body:'シドニー工科大ビジネス院。英語が最大のボトルネック。',   tag:'留学',     hex:0x3ca0ff },
+  { title:'転位強化理論',   body:'Bailey-Hirsch式とホール-ペッチ関係式の整理。',          tag:'材料工学', hex:0xc8c850 },
+];
+
+class IdeaStar {
+  constructor(idea, pos) {
+    this.idea = idea;
+    this.vel  = new THREE.Vector3((Math.random()-.5)*.04,(Math.random()-.5)*.04,(Math.random()-.5)*.04);
+    this.t    = Math.random()*Math.PI*2;
+    this.hovered = false;
+
+    // Core sphere
+    const geo = new THREE.SphereGeometry(1.8, 16, 16);
+    const mat = new THREE.MeshBasicMaterial({ color: idea.hex });
+    this.mesh = new THREE.Mesh(geo, mat);
+
+    // White hot center
+    const cGeo = new THREE.SphereGeometry(0.75, 10, 10);
+    this.mesh.add(new THREE.Mesh(cGeo, new THREE.MeshBasicMaterial({color:0xffffff})));
+
+    // Glow halo
+    const hGeo = new THREE.SphereGeometry(4, 10, 10);
+    const hMat = new THREE.MeshBasicMaterial({ color:idea.hex, transparent:true, opacity:.08, side:THREE.BackSide });
+    this.halo  = new THREE.Mesh(hGeo, hMat);
+    this.mesh.add(this.halo);
+
+    // Orbit ring
+    const rGeo = new THREE.TorusGeometry(5, 0.07, 6, 48);
+    const rMat = new THREE.MeshBasicMaterial({ color:idea.hex, transparent:true, opacity:.22 });
+    this.ring  = new THREE.Mesh(rGeo, rMat);
+    this.ring.rotation.x = Math.random()*Math.PI;
+    this.ring.rotation.y = Math.random()*Math.PI;
+    this.mesh.add(this.ring);
+
+    this.mesh.position.copy(pos || new THREE.Vector3(
+      (Math.random()-.5)*90, (Math.random()-.5)*55, (Math.random()-.5)*55
+    ));
+    this.origin = this.mesh.position.clone();
+    scene.add(this.mesh);
+  }
+
+  update(attractPt, attracting) {
+    this.t += .014;
+    const pulse = 1 + .07*Math.sin(this.t);
+    this.mesh.scale.setScalar(this.hovered ? pulse*1.6 : pulse);
+    this.halo.material.opacity = this.hovered ? .22 : .08;
+    this.ring.rotation.z += .007;
+
+    if (attracting && attractPt) {
+      const dir = attractPt.clone().sub(this.mesh.position);
+      const d   = dir.length();
+      if (d < 90) {
+        this.vel.add(dir.normalize().multiplyScalar((1-d/90)*.007));
+      }
+    }
+
+    // Spring back
+    const spring = this.origin.clone().sub(this.mesh.position).multiplyScalar(.0009);
+    this.vel.add(spring);
+    this.vel.multiplyScalar(.95);
+    this.mesh.position.add(this.vel);
+  }
+
+  dispose() { scene.remove(this.mesh); }
+}
+
+let stars = IDEAS.map(i => new IdeaStar(i));
+
+// Constellation lines
+const lineGroup = new THREE.Group();
+scene.add(lineGroup);
+let lineFrame = 0;
+function updateLines() {
+  lineGroup.clear();
+  const THRESH = 60;
+  for(let i=0;i<stars.length;i++){
+    for(let j=i+1;j<stars.length;j++){
+      const d = stars[i].mesh.position.distanceTo(stars[j].mesh.position);
+      if(d < THRESH){
+        const pts = [stars[i].mesh.position.clone(), stars[j].mesh.position.clone()];
+        const geo = new THREE.BufferGeometry().setFromPoints(pts);
+        const mat = new THREE.LineBasicMaterial({ color:0x3399ff, transparent:true, opacity:(1-d/THRESH)*.2 });
+        lineGroup.add(new THREE.Line(geo,mat));
+      }
+    }
+  }
+}
+
+// ═══════════════════════════════════════════
+//  CAMERA ORBIT STATE
+// ═══════════════════════════════════════════
+let orbitTheta = 0;       // horizontal angle (radians)
+let orbitPhi   = Math.PI/2; // vertical angle
+let orbitR     = 130;
+let targetR    = 130;
+let autoRotate = false;
+
+function applyCameraOrbit() {
+  // Clamp phi to avoid flipping
+  orbitPhi = Math.max(0.15, Math.min(Math.PI - 0.15, orbitPhi));
+  camera.position.set(
+    orbitR * Math.sin(orbitPhi) * Math.sin(orbitTheta),
+    orbitR * Math.cos(orbitPhi),
+    orbitR * Math.sin(orbitPhi) * Math.cos(orbitTheta)
+  );
+  camera.lookAt(0, 0, 0);
+}
+applyCameraOrbit();
+
+// ═══════════════════════════════════════════
+//  DRAG ROTATION — fixed delta accumulation
+// ═══════════════════════════════════════════
+let pointerDown = false;
+let pointerMoved = false;
+let lastX = 0, lastY = 0;
+
+const cv = document.getElementById('c');
+
+cv.addEventListener('mousedown', e => {
+  pointerDown  = true;
+  pointerMoved = false;
+  lastX = e.clientX;
+  lastY = e.clientY;
+});
+
+window.addEventListener('mousemove', e => {
+  if (!pointerDown) {
+    // hover detection
+    updateHover(e.clientX, e.clientY);
+    return;
+  }
+  const dx = e.clientX - lastX;
+  const dy = e.clientY - lastY;
+  if (Math.abs(dx) > 2 || Math.abs(dy) > 2) pointerMoved = true;
+
+  // Rotate: horizontal → theta, vertical → phi
+  orbitTheta -= dx * 0.007;
+  orbitPhi   += dy * 0.007;
+  applyCameraOrbit();
+
+  lastX = e.clientX;
+  lastY = e.clientY;
+});
+
+window.addEventListener('mouseup', e => {
+  if (pointerDown && !pointerMoved) {
+    handleTap(e.clientX, e.clientY);
+  }
+  pointerDown = false;
+});
+
+// ── Scroll zoom ─────────────────────────────
+cv.addEventListener('wheel', e => {
+  e.preventDefault();
+  targetR = Math.min(300, Math.max(30, targetR + e.deltaY * 0.3));
+  showZoom();
+}, { passive: false });
+
+// ── Touch ────────────────────────────────────
+let touch1 = null, touch2 = null;
+let pinchR0 = 130, pinchD0 = 0;
+let touchMoved = false;
+
+cv.addEventListener('touchstart', e => {
+  e.preventDefault();
+  touchMoved = false;
+  if (e.touches.length === 1) {
+    lastX = e.touches[0].clientX;
+    lastY = e.touches[0].clientY;
+    touch1 = { x: lastX, y: lastY };
+    touch2 = null;
+  } else if (e.touches.length === 2) {
+    touch1 = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    touch2 = { x: e.touches[1].clientX, y: e.touches[1].clientY };
+    pinchD0 = Math.hypot(touch1.x-touch2.x, touch1.y-touch2.y);
+    pinchR0 = targetR;
+  }
+}, { passive: false });
+
+cv.addEventListener('touchmove', e => {
+  e.preventDefault();
+  touchMoved = true;
+  if (e.touches.length === 1 && touch2 === null) {
+    const dx = e.touches[0].clientX - lastX;
+    const dy = e.touches[0].clientY - lastY;
+    orbitTheta -= dx * 0.007;
+    orbitPhi   += dy * 0.007;
+    applyCameraOrbit();
+    lastX = e.touches[0].clientX;
+    lastY = e.touches[0].clientY;
+  } else if (e.touches.length === 2) {
+    const d = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY
+    );
+    // ピンチアウト（d増加）→ ズームイン（R減少）
+    targetR = Math.min(300, Math.max(30, pinchR0 * (pinchD0 / d)));
+    showZoom();
+  }
+}, { passive: false });
+
+cv.addEventListener('touchend', e => {
+  e.preventDefault();
+  if (!touchMoved && e.changedTouches.length === 1) {
+    handleTap(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+  }
+  if (e.touches.length < 2) touch2 = null;
+  if (e.touches.length === 0) touch1 = null;
+}, { passive: false });
+
+// ═══════════════════════════════════════════
+//  RAYCASTER HELPERS
+// ═══════════════════════════════════════════
+const raycaster = new THREE.Raycaster();
+raycaster.params.Mesh = { threshold: 1 };
+
+function ndcOf(x, y) {
+  return new THREE.Vector2(
+    (x / window.innerWidth)  *  2 - 1,
+    (y / window.innerHeight) * -2 + 1
+  );
+}
+
+function hitStar(x, y) {
+  raycaster.setFromCamera(ndcOf(x, y), camera);
+  const meshes = stars.map(s => s.mesh);
+  const hits   = raycaster.intersectObjects(meshes, true);
+  if (!hits.length) return null;
+  const root = hits[0].object.parent ?? hits[0].object;
+  return stars.find(s => s.mesh === root) ?? null;
+}
+
+function updateHover(x, y) {
+  const h = hitStar(x, y);
+  stars.forEach(s => s.hovered = false);
+  if (h) { h.hovered = true; cv.style.cursor = 'pointer'; }
+  else cv.style.cursor = 'grab';
+}
+
+// ═══════════════════════════════════════════
+//  CARD POPUP
+// ═══════════════════════════════════════════
+const card = document.getElementById('card');
+document.getElementById('cardClose').addEventListener('click', () => card.style.display = 'none');
+
+function handleTap(x, y) {
+  const h = hitStar(x, y);
+  if (h) showCard(h, x, y);
+  else card.style.display = 'none';
+}
+
+function showCard(star, sx, sy) {
+  const c = new THREE.Color(star.idea.hex);
+  const rgb = `${~~(c.r*255)},${~~(c.g*255)},${~~(c.b*255)}`;
+  document.getElementById('cardTitle').textContent = star.idea.title;
+  document.getElementById('cardBody').textContent  = star.idea.body;
+  const tag = document.getElementById('cardTag');
+  tag.textContent = star.idea.tag;
+  tag.style.borderColor = `rgba(${rgb},.45)`;
+  tag.style.color = `rgba(${rgb},.88)`;
+  card.style.display = 'block';
+  let cx = sx+22, cy = sy-65;
+  if(cx+260 > window.innerWidth)  cx = sx-270;
+  if(cy < 8) cy = 8;
+  if(cy+160 > window.innerHeight) cy = window.innerHeight-165;
+  card.style.left = cx+'px';
+  card.style.top  = cy+'px';
+}
+
+// ═══════════════════════════════════════════
+//  ADD IDEA
+// ═══════════════════════════════════════════
+const HEXES = [0x00b4ff,0x50ffc8,0xa064ff,0xffa03c,0x00dc96,0xff50a0,0x3ca0ff,0xc8c850];
+let ci = 0;
+function addIdea() {
+  const inp = document.getElementById('addInput');
+  const t   = inp.value.trim(); if(!t) return;
+  const idea = { title:t, body:'タップして詳細を追加できます。', tag:'アイデア', hex:HEXES[ci++%HEXES.length] };
+  const pos  = new THREE.Vector3((Math.random()-.5)*80,(Math.random()-.5)*50,(Math.random()-.5)*50);
+  stars.push(new IdeaStar(idea, pos));
+  inp.value = '';
+}
+document.getElementById('addBtn').addEventListener('click', addIdea);
+document.getElementById('addInput').addEventListener('keydown', e => { if(e.key==='Enter') addIdea(); });
+
+// ═══════════════════════════════════════════
+//  ZOOM LABEL
+// ═══════════════════════════════════════════
+const zoomLbl = document.getElementById('zoomLabel');
+let zt = null;
+function showZoom() {
+  zoomLbl.textContent = `× ${(130/targetR).toFixed(2)}`;
+  zoomLbl.style.opacity = '1';
+  clearTimeout(zt);
+  zt = setTimeout(() => zoomLbl.style.opacity='0', 1500);
+}
+
+// ═══════════════════════════════════════════
+//  MEDIAPIPE HANDS
+// ═══════════════════════════════════════════
+const video    = document.getElementById('camVideo');
+const hCanvas  = document.getElementById('handCanvas');
+const hctx     = hCanvas.getContext('2d');
+const statusEl = document.getElementById('status');
+const pinchViz = document.getElementById('pinchViz');
+
+function resizeHC() { hCanvas.width=hCanvas.offsetWidth; hCanvas.height=hCanvas.offsetHeight; }
+resizeHC();
+
+let handPinchD0  = null, handR0 = 130;
+let attractPt    = null, attracting = false;
+
+// Palm rotation state
+let palmRotating = false;
+let lastPalmX    = null, lastPalmY = null;
+
+// ── Gesture helpers ────────────────────────────────────────
+// 指が「立っている」= 指先がPIPより上（y小さい）
+function fingerUp(tip, pip) { return tip.y < pip.y - 0.02; }
+
+// 手のひら開き判定: 人差し〜小指が全部立っている
+function isPalmOpen(lm) {
+  return fingerUp(lm[8],lm[6])   // 人差し
+      && fingerUp(lm[12],lm[10]) // 中指
+      && fingerUp(lm[16],lm[14]) // 薬指
+      && fingerUp(lm[20],lm[18]) // 小指
+      && Math.hypot(lm[4].x-lm[8].x, lm[4].y-lm[8].y) > 0.1; // 親指も離れてる
+}
+
+function onResults(results) {
+  hctx.clearRect(0,0,hCanvas.width,hCanvas.height);
+  if (!results.multiHandLandmarks?.length) {
+    handPinchD0=null; attracting=false; palmRotating=false;
+    lastPalmX=null; lastPalmY=null;
+    pinchViz.style.display='none';
+    statusEl.textContent='✋ 手をカメラに向けてください'; return;
+  }
+  const lm    = results.multiHandLandmarks[0];
+  drawConnectors(hctx,lm,HAND_CONNECTIONS,{color:'rgba(0,150,255,.4)',lineWidth:1});
+  drawLandmarks(hctx,lm,{color:'rgba(0,210,255,.8)',lineWidth:1,radius:2});
+
+  const thumb  = lm[4];
+  const index  = lm[8];
+  const middle = lm[12];
+
+  // 手のひらの中心（手首lm[0]と中指付け根lm[9]の中間）
+  const palmX = (lm[0].x + lm[9].x) / 2;
+  const palmY = (lm[0].y + lm[9].y) / 2;
+
+  // Pinch distance in normalized coords (0〜1)
+  const pd = Math.hypot(thumb.x-index.x, thumb.y-index.y);
+
+  // Pinch center → screen
+  const pcx = (1-(thumb.x+index.x)/2) * window.innerWidth;
+  const pcy = ((thumb.y+index.y)/2)   * window.innerHeight;
+
+  const PINCH_THRESHOLD = 0.16;
+
+  // ── 優先順位: ピンチ > 手のひら回転 > 人差し指引き寄せ ──
+
+  if (pd < PINCH_THRESHOLD) {
+    // ── ピンチ = カメラズーム ──────────────────
+    attracting   = false;
+    palmRotating = false;
+    lastPalmX    = null; lastPalmY = null;
+    const sz = Math.max(22, pd * window.innerWidth * 2);
+    pinchViz.style.display='block';
+    pinchViz.style.left=pcx+'px'; pinchViz.style.top=pcy+'px';
+    pinchViz.style.width=sz+'px'; pinchViz.style.height=sz+'px';
+
+    if (handPinchD0 === null) {
+      handPinchD0 = pd;
+      handR0 = targetR;
+    } else {
+      // 開く→ズームイン(R小)、閉じる→ズームアウト(R大)
+      const ratio = handPinchD0 / pd; // 開くと pd増加→ratio減少→targetR減少
+      targetR = Math.min(300, Math.max(30, handR0 * ratio));
+      showZoom();
+      statusEl.textContent = `🤏 ズーム × ${(130/targetR).toFixed(2)}`;
+    }
+  } else {
+    handPinchD0 = null;
+    pinchViz.style.display='none';
+
+    if (isPalmOpen(lm)) {
+      // ── 手のひら開き = 3D回転 ─────────────────
+      attracting = false; attractPt = null;
+
+      if (lastPalmX !== null) {
+        const dx = -(palmX - lastPalmX); // ミラー反転補正
+        const dy =  (palmY - lastPalmY);
+        orbitTheta -= dx * 4.0;
+        orbitPhi   += dy * 3.0;
+        applyCameraOrbit();
+      }
+      lastPalmX = palmX;
+      lastPalmY = palmY;
+      palmRotating = true;
+      statusEl.textContent = '🖐 回転中';
+
+    } else {
+      palmRotating = false;
+      lastPalmX = null; lastPalmY = null;
+
+      // ── 人差し指だけ = 引き寄せ ─────────────────
+      const indexUp  = index.y  < lm[6].y;
+      const middleUp = middle.y < lm[10].y;
+
+      if (indexUp && !middleUp) {
+        attracting = true;
+        const ndc = new THREE.Vector2((1-index.x)*2-1, -index.y*2+1);
+        raycaster.setFromCamera(ndc, camera);
+        attractPt = camera.position.clone().add(raycaster.ray.direction.clone().multiplyScalar(80));
+        statusEl.textContent = '👆 引き寄せ中';
+      } else {
+        attracting = false; attractPt = null;
+        statusEl.textContent = '✋ 手を検出中';
+      }
+    }
+  }
+}
+
+const hands = new Hands({ locateFile: f=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}` });
+hands.setOptions({ maxNumHands:1, modelComplexity:1, minDetectionConfidence:.7, minTrackingConfidence:.6 });
+hands.onResults(onResults);
+
+async function startCamera() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:'user' }, audio:false });
+    video.srcObject = stream;
+    video.onloadedmetadata = () => {
+      const cam = new Camera(video, {
+        onFrame: async () => { await hands.send({ image: video }); },
+        width:320, height:240
+      });
+      cam.start();
+      statusEl.textContent = '✋ 手をカメラに向けてください';
+    };
+  } catch(e) {
+    statusEl.textContent = '🖱 ドラッグ: 回転 ／ スクロール: ズーム';
+    document.getElementById('camWrap').style.display='none';
+    document.getElementById('camBtn').style.display='none';
+  }
+}
+startCamera();
+
+let camOn = true;
+document.getElementById('camBtn').addEventListener('click', () => {
+  camOn = !camOn;
+  document.getElementById('camWrap').style.display = camOn ? 'block' : 'none';
+  document.getElementById('camBtn').textContent = camOn ? '📷 カメラOFF' : '📷 カメラON';
+  if (!camOn) { statusEl.textContent='🖱 ドラッグ: 回転 ／ スクロール: ズーム'; pinchViz.style.display='none'; }
+});
+
+document.getElementById('autoRotBtn').addEventListener('click', () => {
+  autoRotate = !autoRotate;
+  document.getElementById('autoRotBtn').textContent = autoRotate ? '⏹ 回転停止' : '🔄 自動回転';
+});
+
+// hint fade
+setTimeout(() => { document.getElementById('guide').style.opacity='0'; }, 5000);
+
+// ═══════════════════════════════════════════
+//  RENDER LOOP
+// ═══════════════════════════════════════════
+let frame = 0;
+function animate() {
+  requestAnimationFrame(animate);
+  frame++;
+
+  // Smooth zoom
+  orbitR += (targetR - orbitR) * 0.1;
+  applyCameraOrbit();
+
+  if (autoRotate) { orbitTheta += 0.004; }
+
+  for (const s of stars) s.update(attractPt, attracting);
+
+  if (frame % 18 === 0) updateLines();
+
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  resizeHC();
+});
+</script>
+</body>
+</html>
