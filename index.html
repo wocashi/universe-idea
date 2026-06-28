@@ -41,6 +41,21 @@ body { background:#000; overflow:hidden; width:100vw; height:100vh; font-family:
   border:1px solid rgba(70,150,255,0.35); color:rgba(90,170,255,0.75);
 }
 #card .cls { position:absolute; top:9px; right:11px; font-size:15px; color:rgba(90,150,255,0.45); cursor:pointer; }
+#card .likeBtn {
+  margin-top:9px; margin-left:6px; font-size:9px; padding:2px 9px; border-radius:99px;
+  border:1px solid rgba(255,90,150,0.4); color:rgba(255,120,160,0.85);
+  background:rgba(255,90,150,0.08); cursor:pointer;
+}
+#card .likeBtn.liked { background:rgba(255,90,150,0.35); color:#fff; }
+
+#recommend {
+  position:fixed; top:60px; left:50%; transform:translateX(-50%);
+  max-width:280px; background:rgba(2,6,22,0.92); border:1px solid rgba(255,140,90,0.35);
+  border-radius:14px; padding:9px 14px; font-size:11px; color:rgba(255,200,160,0.9);
+  z-index:35; backdrop-filter:blur(10px); display:none; cursor:pointer;
+  text-align:center; line-height:1.5;
+}
+#recommend b { color:#fff; }
 
 #addPanel {
   position:fixed; bottom:20px; left:50%; transform:translateX(-50%);
@@ -77,6 +92,22 @@ body { background:#000; overflow:hidden; width:100vw; height:100vh; font-family:
   pointer-events:none; z-index:20; white-space:nowrap;
   transition:opacity 1s;
 }
+
+/* ── Mobile layout ───────────────────────── */
+@media (max-width: 600px) {
+  #camWrap { width:96px; height:72px; bottom:90px; right:10px; }
+  #status { top:10px; font-size:9px; padding:4px 12px; max-width:80vw; overflow:hidden; text-overflow:ellipsis; }
+  #recommend { top:42px; max-width:88vw; font-size:10px; padding:7px 10px; }
+  #card { max-width:78vw; min-width:140px; padding:12px 14px; }
+  #card h3 { font-size:12px; }
+  #card p { font-size:10px; }
+  #addPanel { bottom:10px; width:92vw; left:50%; }
+  #addInput { width:60vw; font-size:11px; padding:9px 14px; }
+  #addBtn { font-size:11px; padding:9px 11px; }
+  #controls { top:10px; right:10px; gap:5px; }
+  .ctrl { font-size:9px; padding:5px 10px; }
+  #guide { bottom:108px; font-size:9px; max-width:90vw; }
+}
 </style>
 </head>
 <body>
@@ -89,11 +120,14 @@ body { background:#000; overflow:hidden; width:100vw; height:100vh; font-family:
 
 <div id="status">📷 カメラを起動中…</div>
 
+<div id="recommend"></div>
+
 <div id="card">
   <span class="cls" id="cardClose">×</span>
   <h3 id="cardTitle"></h3>
   <p id="cardBody"></p>
   <span class="tag" id="cardTag"></span>
+  <span class="likeBtn" id="likeBtn">♡ 好き</span>
 </div>
 
 <div id="addPanel">
@@ -375,7 +409,10 @@ function handleTap(x, y) {
   else card.style.display = 'none';
 }
 
+let currentStar = null;
+
 function showCard(star, sx, sy) {
+  currentStar = star;
   const c = new THREE.Color(star.idea.hex);
   const rgb = `${~~(c.r*255)},${~~(c.g*255)},${~~(c.b*255)}`;
   document.getElementById('cardTitle').textContent = star.idea.title;
@@ -384,6 +421,8 @@ function showCard(star, sx, sy) {
   tag.textContent = star.idea.tag;
   tag.style.borderColor = `rgba(${rgb},.45)`;
   tag.style.color = `rgba(${rgb},.88)`;
+  const likeBtn = document.getElementById('likeBtn');
+  likeBtn.classList.toggle('liked', likedStars.has(star));
   card.style.display = 'block';
   let cx = sx+22, cy = sy-65;
   if(cx+260 > window.innerWidth)  cx = sx-270;
@@ -391,6 +430,50 @@ function showCard(star, sx, sy) {
   if(cy+160 > window.innerHeight) cy = window.innerHeight-165;
   card.style.left = cx+'px';
   card.style.top  = cy+'px';
+
+  recommendNext();
+}
+
+// ═══════════════════════════════════════════
+//  RECOMMENDATION (タグの好み学習)
+// ═══════════════════════════════════════════
+const tagScores  = {};   // タグ → 好みスコア
+const likedStars = new Set();
+
+document.getElementById('likeBtn').addEventListener('click', () => {
+  if (!currentStar) return;
+  const liked = likedStars.has(currentStar);
+  if (liked) likedStars.delete(currentStar);
+  else likedStars.add(currentStar);
+  document.getElementById('likeBtn').classList.toggle('liked', !liked);
+
+  const tag = currentStar.idea.tag;
+  tagScores[tag] = (tagScores[tag] || 0) + (liked ? -1 : 1);
+  recommendNext();
+});
+
+const recEl = document.getElementById('recommend');
+recEl.addEventListener('click', () => {
+  if (!recEl.dataset.starIdx) return;
+  const star = stars[+recEl.dataset.starIdx];
+  if (!star) return;
+  const v = star.mesh.position;
+  orbitThetaTarget = Math.atan2(v.x, v.z);
+  orbitPhiTarget   = Math.acos(Math.max(-1, Math.min(1, v.y / v.length())));
+});
+
+function recommendNext() {
+  const scored = stars
+    .filter(s => !likedStars.has(s))
+    .map(s => ({ s, score: tagScores[s.idea.tag] || 0 }))
+    .sort((a, b) => b.score - a.score);
+
+  if (!scored.length || scored[0].score <= 0) { recEl.style.display = 'none'; return; }
+
+  const pick = scored[0].s;
+  recEl.dataset.starIdx = stars.indexOf(pick);
+  recEl.innerHTML = `あなたは「${pick.idea.tag}」が好きそう。<br><b>${pick.idea.title}</b> はどう？`;
+  recEl.style.display = 'block';
 }
 
 // ═══════════════════════════════════════════
